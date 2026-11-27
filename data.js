@@ -169,9 +169,9 @@ const GAMES_LIST = [
     },
     {
         id: 'scramble',
-        title: 'Xếp Chữ',
+        title: 'Xếp Từ',
         icon: '🧩',
-        desc: 'Sắp xếp các chữ cái lộn xộn thành từ có nghĩa. Thử thách trí não của bạn nào!',
+        desc: 'Sắp xếp các từ có sẵn thành câu tiếng Anh hoàn chỉnh. Rèn luyện tư duy ghép câu chuẩn ngữ pháp!',
         difficulty: 'medium',
         color: '#A78BFA',
         gradient: 'linear-gradient(135deg, #A78BFA, #818CF8)',
