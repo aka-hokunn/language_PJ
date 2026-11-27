@@ -133,6 +133,8 @@
                     <div class="hero-badge animate-bounce-in">
                         <span>🎉</span> Học mà chơi, chơi mà học!
                     </div>
+                    <!-- React + useGSAP Magic World Switcher Ribbon -->
+                    <div id="reactMagicWorldRibbon"></div>
                     <h1 class="hero-title" id="heroMainTitle">
                         <span class="title-line">Khám phá</span>
                         <span class="title-line gradient-text">Tiếng Anh</span>
@@ -368,6 +370,9 @@
             </div>
         </section>
 
+        <!-- ===== Interactive Talking Sticker Playground (React + @gsap/react + Draggable) ===== -->
+        <div id="reactTalkingPlaygroundRoot"></div>
+
         <!-- ===== Sân Khấu Biến Hình Nhiệm Màu ===== -->
         <section class="section morph-lab-section" id="morphLabSection">
             <div class="container">
@@ -529,13 +534,13 @@
                         <div class="game-card-stars">⭐⭐⭐</div>
                     </div>
 
-                    <!-- Game Card 3: Word Scramble -->
+                    <!-- Game Card 3: Sentence Word Arrangement -->
                     <div class="game-card" onclick="startGame('scramble')" style="--card-color: #A78BFA; --card-gradient: linear-gradient(135deg, #A78BFA, #818CF8);">
                         <div class="game-card-bg"></div>
                         <div class="game-card-content">
                             <div class="game-card-icon">🧩</div>
-                            <h3 class="game-card-title">Xếp Chữ</h3>
-                            <p class="game-card-desc">Sắp xếp các chữ cái lộn xộn thành từ có nghĩa</p>
+                            <h3 class="game-card-title">Xếp Từ</h3>
+                            <p class="game-card-desc">Sắp xếp các từ có sẵn thành câu tiếng Anh hoàn chỉnh</p>
                             <div class="game-card-meta">
                                 <span class="game-difficulty medium">Trung bình</span>
                                 <span class="game-players">👥 2.1k đã chơi</span>
@@ -613,7 +618,7 @@
                     </h2>
                     <p class="section-subtitle">Chọn chủ đề yêu thích để bắt đầu học!</p>
                 </div>
-                <div class="categories-scroll">
+                <div class="categories-scroll" id="homeCategoriesScroll">
                     <div class="category-chip" onclick="selectCategory('animals')">
                         <span class="category-emoji">🐾</span>
                         <span>Động vật</span>
@@ -717,6 +722,8 @@
         </section>
         <section class="section">
             <div class="container">
+                <!-- Interactive Adventure Island Quest Map (React + @gsap/react) -->
+                <div id="reactAdventureMapRoot"></div>
                 <div class="curriculum-units-container" id="curriculumUnitsList">
                     <!-- Populated dynamically by JS -->
                 </div>
@@ -1118,7 +1125,7 @@
 
     <!-- ===== MODAL THÊM / SỬA PART ===== -->
     <div class="modal-overlay" id="modalPart">
-        <div class="modal-content admin-modal-card">
+        <div class="modal-content admin-modal-card modal-lg">
             <div class="modal-header">
                 <h3 class="modal-title" id="modalPartTitle">➕ Thêm Part Mới</h3>
                 <button class="modal-close-btn" onclick="closePartModal()">✕</button>
@@ -1127,7 +1134,7 @@
                 <input type="hidden" id="partModalId">
                 <div class="form-group">
                     <label class="form-label">Thuộc Unit (*)</label>
-                    <select id="partUnitSelect" class="form-select" required></select>
+                    <select id="partUnitSelect" class="form-select" required onchange="handlePartUnitChange()"></select>
                 </div>
 
                 <div class="form-row-2">
@@ -1141,7 +1148,7 @@
                             <option value="flashcards">🃏 Thẻ Ghi Nhớ (Flashcards)</option>
                             <option value="wordmatch">🎯 Nối Từ (Word Match)</option>
                             <option value="spelling">🐝 Đánh Vần (Spelling Bee)</option>
-                            <option value="scramble">🧩 Xếp Chữ (Word Scramble)</option>
+                            <option value="scramble">🧩 Xếp Từ Thành Câu (Sentence Scramble)</option>
                             <option value="fillblank">📝 Điền Từ (Fill Blank)</option>
                             <option value="wordcatcher">🎮 Bắt Từ (Word Catcher)</option>
                         </select>
@@ -1153,21 +1160,92 @@
                     <input type="text" id="partTitleInput" class="form-input" placeholder="Ví dụ: Part 1: Thẻ Từ Vựng Thú Cưng" required>
                 </div>
 
-                <div class="form-group">
-                    <label class="form-label">Chủ đề từ vựng mặc định</label>
-                    <select id="partCategorySelect" class="form-select">
-                        <option value="animals">🐾 Động vật (Animals)</option>
-                        <option value="fruits">🍎 Trái cây (Fruits)</option>
-                        <option value="colors">🎨 Màu sắc (Colors)</option>
-                        <option value="family">👨‍👩‍👧‍👦 Gia đình (Family)</option>
-                        <option value="food">🍕 Đồ ăn (Food)</option>
-                        <option value="school">🏫 Trường học (School)</option>
-                        <option value="body">🧍 Cơ thể (Body)</option>
-                        <option value="weather">🌤️ Thời tiết (Weather)</option>
-                        <option value="transport">🚗 Phương tiện (Transport)</option>
-                        <option value="nature">🌿 Thiên nhiên (Nature)</option>
-                    </select>
-                    <small class="form-hint">Dùng khi Part này chưa có danh sách từ vựng riêng biệt.</small>
+                <!-- Chủ đề Part + Tự thêm chủ đề mới -->
+                <div class="form-group part-topic-manager-box">
+                    <div class="form-label-row">
+                        <label class="form-label" style="margin-bottom: 0;">🏷️ Chủ đề của Part (Chọn có sẵn hoặc tự thêm chủ đề mới)</label>
+                        <button type="button" class="btn-xs btn-outline-primary" id="btnToggleCustomTopic" onclick="toggleCustomTopicForm()">
+                            ➕ Tự thêm chủ đề mới
+                        </button>
+                    </div>
+                    <div class="part-category-select-row">
+                        <select id="partCategorySelect" class="form-select" onchange="handlePartCategorySelectChange()">
+                            <option value="animals">🐾 Động vật (Animals)</option>
+                            <option value="fruits">🍎 Trái cây (Fruits)</option>
+                            <option value="colors">🎨 Màu sắc (Colors)</option>
+                            <option value="family">👨‍👩‍👧‍👦 Gia đình (Family)</option>
+                            <option value="food">🍕 Đồ ăn (Food)</option>
+                            <option value="school">🏫 Trường học (School)</option>
+                            <option value="body">🧍 Cơ thể (Body)</option>
+                            <option value="weather">🌤️ Thời tiết (Weather)</option>
+                            <option value="transport">🚗 Phương tiện (Transport)</option>
+                            <option value="nature">🌿 Thiên nhiên (Nature)</option>
+                        </select>
+                        <button type="button" class="btn btn-sm btn-outline" onclick="attachSelectedCategoryTag()" title="Gắn thêm chủ đề này vào Part">
+                            + Gắn thêm
+                        </button>
+                    </div>
+                    <div id="partSelectedCategoryTags" class="part-selected-category-tags"></div>
+
+                    <!-- Form tự thêm chủ đề mới ngay trong Part -->
+                    <div id="partCustomTopicBox" class="custom-topic-inline-box" style="display: none;">
+                        <div class="custom-topic-inline-header">
+                            <strong>✨ Tạo chủ đề mới cho Part này:</strong>
+                            <small>Nhập tên chủ đề bất kỳ (vd: Con người, Nghề nghiệp, Giáng sinh...)</small>
+                        </div>
+                        <div class="custom-topic-inline-controls">
+                            <div class="emoji-picker-input-group" style="max-width: 165px;">
+                                <input type="text" id="newPartTopicEmoji" class="form-input emoji-field" value="🏷️" maxlength="4">
+                                <button type="button" class="btn-open-emoji-picker" onclick="openEmojiPicker('newPartTopicEmoji')" title="Chọn icon cho chủ đề">🎨</button>
+                            </div>
+                            <input type="text" id="newPartTopicName" class="form-input" placeholder="Nhập tên chủ đề mới (vd: Con người - People)...">
+                            <button type="button" class="btn btn-primary btn-sm" onclick="addCustomTopicInPartModal()">
+                                ➕ Lưu & Chọn
+                            </button>
+                        </div>
+                    </div>
+                    <small class="form-hint">Bạn có thể chọn 1 hoặc nhiều chủ đề, hoặc tự đặt chủ đề riêng cho Part.</small>
+                </div>
+
+                <!-- Chọn từ có sẵn được lưu trong Unit khi tạo/sửa Part -->
+                <div class="form-group unit-words-picker-box" id="partUnitWordsPickerSection">
+                    <div class="uwp-header">
+                        <div>
+                            <label class="form-label" style="margin-bottom: 2px;">📚 Chọn từ vựng có sẵn trong Unit cho Part trò chơi</label>
+                            <div class="uwp-sub">
+                                Đã chọn <strong id="partPickedWordsCount">0</strong> / <span id="partAvailableWordsCount">0</span> từ trong danh sách từ của Unit
+                            </div>
+                        </div>
+                        <div class="uwp-actions">
+                            <button type="button" class="btn-xs btn-outline" onclick="selectAllPartUnitWords(true)">☑️ Chọn tất cả</button>
+                            <button type="button" class="btn-xs btn-outline" onclick="selectAllPartUnitWords(false)">⬜ Bỏ chọn</button>
+                            <button type="button" class="btn-xs btn-outline-primary" onclick="toggleQuickAddUnitWordInPart()">➕ Thêm từ vào Unit</button>
+                        </div>
+                    </div>
+
+                    <!-- Khung thêm nhanh từ mới vào Unit ngay khi đang tạo Part -->
+                    <div id="quickUnitWordBox" class="quick-unit-word-box" style="display: none;">
+                        <div class="quw-row">
+                            <input type="text" id="quwEnInput" class="form-input" placeholder="Từ tiếng Anh (vd: Boy, Helicopter...)" onblur="autoCheckQuickUnitWord()">
+                            <input type="text" id="quwViInput" class="form-input" placeholder="Nghĩa tiếng Việt (vd: Cậu bé)">
+                            <input type="text" id="quwEmojiInput" class="form-input emoji-field" value="⭐" maxlength="4" title="Emoji">
+                            <button type="button" class="btn btn-primary btn-sm" onclick="quickSaveWordToUnitAndSelect()">+ Lưu & Chọn</button>
+                        </div>
+                        <div class="quw-row-sub">
+                            <input type="text" id="quwPhoneticInput" class="form-input" placeholder="Phiên âm IPA (tự động điền)">
+                            <input type="text" id="quwExampleInput" class="form-input" placeholder="Câu ví dụ dùng cho Xếp Từ (tự động gợi ý)">
+                        </div>
+                        <div id="quwAiHint" class="quw-ai-hint" style="display: none;"></div>
+                    </div>
+
+                    <div class="uwp-search-row">
+                        <input type="text" id="partUnitWordsSearch" class="form-input" placeholder="🔍 Lọc nhanh từ trong Unit..." oninput="filterPartUnitWordsChecklist()">
+                    </div>
+
+                    <div id="partUnitWordsChecklist" class="unit-words-checklist">
+                        <!-- Populated dynamically by JS -->
+                    </div>
+                    <small class="form-hint">💡 Nếu không chọn từ nào, Part sẽ dùng từ theo Chủ đề đã gắn ở trên. Nếu chọn từ, trò chơi sẽ ưu tiên dạy đúng các từ bạn đã chọn!</small>
                 </div>
 
                 <div class="form-group">
@@ -1206,6 +1284,7 @@
 
             <!-- Tab 1: Từ vựng -->
             <div id="contentWordsPane" class="content-pane active">
+                <div id="mpcUnitWordsQuickBar" class="mpc-unit-words-bar"></div>
                 <form onsubmit="addWordToPart(event)" class="inline-add-form">
                     <h4>➕ Thêm từ vựng mới vào Part này:</h4>
                     <div class="form-grid-3">
@@ -1264,7 +1343,7 @@
                             </div>
                         </div>
                         <div class="form-group">
-                            <label class="form-label">Câu ví dụ (Tùy chọn)</label>
+                            <label class="form-label">Câu ví dụ / Câu mẫu Xếp Từ (Tùy chọn)</label>
                             <input type="text" id="newWordExample" class="form-input" placeholder="vd: The kitten is playful.">
                         </div>
                     </div>
@@ -1316,6 +1395,74 @@
 
             <div class="modal-footer-close">
                 <button type="button" class="btn btn-secondary" onclick="closePartContentModal()">Đóng cửa sổ</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ===== MODAL QUẢN LÝ DANH SÁCH TỪ VỰNG LƯU TRONG UNIT ===== -->
+    <div class="modal-overlay" id="modalUnitWords">
+        <div class="modal-content admin-modal-card modal-lg">
+            <div class="modal-header">
+                <div>
+                    <h3 class="modal-title">📚 Danh Sách Từ Vựng Của Unit</h3>
+                    <p class="modal-subtitle" id="muwUnitTitle">Kho từ vựng lưu trong Unit để chọn nhanh khi tạo các Part trò chơi</p>
+                </div>
+                <button class="modal-close-btn" onclick="closeUnitWordsModal()">✕</button>
+            </div>
+
+            <form onsubmit="addWordToUnitForm(event)" class="inline-add-form">
+                <div class="form-label-row">
+                    <h4 style="margin-bottom: 0;">➕ Lưu từ vựng mới vào danh sách Unit (<span id="muwWordCount">0</span> từ):</h4>
+                    <div style="display: flex; gap: 8px; align-items: center;">
+                        <select id="muwImportCatSelect" class="form-select" style="padding: 5px 10px; font-size: 0.85rem; width: auto;"></select>
+                        <button type="button" class="btn-xs btn-outline" onclick="importCategoryWordsToUnit()">📥 Nạp từ chủ đề</button>
+                    </div>
+                </div>
+                <div class="form-grid-3">
+                    <div class="form-group">
+                        <div class="form-label-row">
+                            <label class="form-label" style="margin-bottom: 0;">Từ Tiếng Anh (*)</label>
+                            <button type="button" class="btn-tts-mini" onclick="speakUnitModalNewWord()">🔊 Nghe thử</button>
+                        </div>
+                        <div class="ai-input-group">
+                            <input type="text" id="unitNewWordEn" class="form-input" placeholder="Ví dụ: People, Helicopter..." required onblur="checkUnitWordWithAI(true)">
+                            <button type="button" id="btnUnitAiCheck" class="btn-ai-sparkle" onclick="checkUnitWordWithAI(false)">
+                                <span>✨ Phiên âm</span>
+                            </button>
+                        </div>
+                        <div id="unitAiWordFeedback" class="ai-word-feedback" style="display: none;"></div>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Nghĩa Tiếng Việt (*)</label>
+                        <input type="text" id="unitNewWordVi" class="form-input" placeholder="Ví dụ: Con người" required>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Emoji minh họa</label>
+                        <div class="emoji-picker-input-group">
+                            <input type="text" id="unitNewWordEmoji" class="form-input emoji-field" value="⭐" maxlength="4">
+                            <button type="button" class="btn-open-emoji-picker" onclick="openEmojiPicker('unitNewWordEmoji')">🎨 Bảng Emoji</button>
+                        </div>
+                    </div>
+                </div>
+                <div class="form-grid-2">
+                    <div class="form-group">
+                        <label class="form-label">Phiên âm IPA</label>
+                        <input type="text" id="unitNewWordPhonetic" class="form-input" placeholder="vd: /ˈpiː.pəl/">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Câu ví dụ / Câu mẫu Xếp Từ</label>
+                        <input type="text" id="unitNewWordExample" class="form-input" placeholder="vd: Many people are in the park.">
+                    </div>
+                </div>
+                <div class="form-submit-row">
+                    <button type="submit" class="btn btn-primary btn-sm">💾 Lưu Từ Vào Unit</button>
+                </div>
+            </form>
+
+            <div class="content-table-wrapper" id="muwWordsTableWrapper"></div>
+
+            <div class="modal-footer-close">
+                <button type="button" class="btn btn-secondary" onclick="closeUnitWordsModal()">Đóng cửa sổ</button>
             </div>
         </div>
     </div>
@@ -1377,10 +1524,19 @@
     <!-- Confetti container -->
     <canvas id="confettiCanvas"></canvas>
 
+    <script src="vendor/gsap.min.js"></script>
+    <script src="vendor/ScrollTrigger.min.js"></script>
+    <script src="vendor/Flip.min.js"></script>
+    <script src="vendor/Draggable.min.js"></script>
+    <script src="vendor/react.production.min.js"></script>
+    <script src="vendor/react-dom.production.min.js"></script>
+    <script src="vendor/gsap-react.umd.js"></script>
     <script src="data.js"></script>
     <script src="server/sample-units.js"></script>
     <script src="curriculum.js"></script>
     <script src="games.js"></script>
     <script src="app.js"></script>
+    <script src="gsap-ui-upgrade.js"></script>
+    <script src="react-gsap-playground.js"></script>
 </body>
 </html>
