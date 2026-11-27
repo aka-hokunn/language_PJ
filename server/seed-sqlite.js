@@ -69,6 +69,18 @@ async function seedSqlite(pool) {
     )
   `);
   await pool.query(`
+    CREATE TABLE IF NOT EXISTS unit_words (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      unit_id INTEGER NOT NULL,
+      word_en TEXT NOT NULL,
+      word_vi TEXT NOT NULL,
+      emoji TEXT DEFAULT '⭐',
+      phonetic TEXT DEFAULT '',
+      example TEXT,
+      FOREIGN KEY (unit_id) REFERENCES units(id) ON DELETE CASCADE
+    )
+  `);
+  await pool.query(`
     CREATE TABLE IF NOT EXISTS part_words (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       part_id INTEGER NOT NULL,
@@ -139,6 +151,12 @@ async function seedSqlite(pool) {
       'INSERT INTO units (unit_number, title, description, icon, color) VALUES (?, ?, ?, ?, ?)',
       [unit.unit_number, unit.title, unit.description, unit.icon, unit.color]
     );
+    for (const uw of unit.unit_words || []) {
+      await pool.query(
+        'INSERT INTO unit_words (unit_id, word_en, word_vi, emoji, phonetic, example) VALUES (?, ?, ?, ?, ?, ?)',
+        [unitResult.insertId, uw.en, uw.vi, uw.emoji || '⭐', uw.phonetic || '', uw.example || '']
+      );
+    }
     for (const part of unit.parts) {
       const [partResult] = await pool.query(
         'INSERT INTO parts (unit_id, part_number, title, game_type, category_code, description) VALUES (?, ?, ?, ?, ?, ?)',
