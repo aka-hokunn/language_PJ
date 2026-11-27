@@ -5,6 +5,16 @@ const SAMPLE_UNITS = [
         description: 'Làm quen với các loài thú cưng và động vật đáng yêu.',
         icon: '🐾',
         color: '#FF6B6B',
+        unit_words: [
+            { en: 'Cat', vi: 'Con mèo', emoji: '🐱', phonetic: '/kæt/', example: 'The cat is sleeping.' },
+            { en: 'Dog', vi: 'Con chó', emoji: '🐶', phonetic: '/dɒɡ/', example: 'The dog is running.' },
+            { en: 'Rabbit', vi: 'Con thỏ', emoji: '🐰', phonetic: '/ˈræb.ɪt/', example: 'The rabbit hops fast.' },
+            { en: 'Bird', vi: 'Con chim', emoji: '🐦', phonetic: '/bɜːrd/', example: 'The bird can fly.' },
+            { en: 'Fish', vi: 'Con cá', emoji: '🐟', phonetic: '/fɪʃ/', example: 'The fish swims in the water.' },
+            { en: 'Elephant', vi: 'Con voi', emoji: '🐘', phonetic: '/ˈel.ɪ.fənt/', example: 'The elephant has a long trunk.' },
+            { en: 'Monkey', vi: 'Con khỉ', emoji: '🐒', phonetic: '/ˈmʌŋ.ki/', example: 'The monkey likes bananas.' },
+            { en: 'Lion', vi: 'Con sư tử', emoji: '🦁', phonetic: '/ˈlaɪ.ən/', example: 'The lion is the king.' }
+        ],
         parts: [
             {
                 part_number: 1,
@@ -62,6 +72,16 @@ const SAMPLE_UNITS = [
         description: 'Khám phá hoa quả ngọt ngào và các màu sắc rực rỡ.',
         icon: '🍎',
         color: '#4ECDC4',
+        unit_words: [
+            { en: 'Apple', vi: 'Quả táo', emoji: '🍎', phonetic: '/ˈæp.əl/', example: 'I eat an apple every day.' },
+            { en: 'Banana', vi: 'Quả chuối', emoji: '🍌', phonetic: '/bəˈnæn.ə/', example: 'The banana is yellow.' },
+            { en: 'Orange', vi: 'Quả cam', emoji: '🍊', phonetic: '/ˈɒr.ɪndʒ/', example: 'I like orange juice.' },
+            { en: 'Strawberry', vi: 'Dâu tây', emoji: '🍓', phonetic: '/ˈstrɔː.bər.i/', example: 'Strawberry ice cream is yummy.' },
+            { en: 'Red', vi: 'Màu đỏ', emoji: '🔴', phonetic: '/red/', example: 'The apple is red.' },
+            { en: 'Blue', vi: 'Màu xanh dương', emoji: '🔵', phonetic: '/bluː/', example: 'The sky is blue.' },
+            { en: 'Green', vi: 'Màu xanh lá', emoji: '🟢', phonetic: '/ɡriːn/', example: 'The grass is green.' },
+            { en: 'Yellow', vi: 'Màu vàng', emoji: '🟡', phonetic: '/ˈjel.oʊ/', example: 'The sun is yellow.' }
+        ],
         parts: [
             {
                 part_number: 1,
@@ -72,10 +92,10 @@ const SAMPLE_UNITS = [
             },
             {
                 part_number: 2,
-                title: 'Part 2: Xếp Chữ Màu Sắc Rực Rỡ',
+                title: 'Part 2: Xếp Từ Đặt Câu Màu Sắc',
                 game_type: 'scramble',
                 category_code: 'colors',
-                description: 'Sắp xếp lại các chữ cái đảo lộn thành tên màu sắc đúng.'
+                description: 'Sắp xếp các từ có sẵn thành câu tiếng Anh hoàn chỉnh về màu sắc.'
             },
             {
                 part_number: 3,
@@ -99,6 +119,15 @@ const SAMPLE_UNITS = [
         description: 'Học từ vựng về lớp học, đồ dùng học tập và thầy cô, bạn bè.',
         icon: '🏫',
         color: '#F59E0B',
+        unit_words: [
+            { en: 'Book', vi: 'Quyển sách', emoji: '📖', phonetic: '/bʊk/', example: 'I read a book.' },
+            { en: 'Pen', vi: 'Cây bút', emoji: '🖊️', phonetic: '/pen/', example: 'I write with a pen.' },
+            { en: 'Pencil', vi: 'Bút chì', emoji: '✏️', phonetic: '/ˈpen.səl/', example: 'I draw with a pencil.' },
+            { en: 'Ruler', vi: 'Thước kẻ', emoji: '📏', phonetic: '/ˈruː.lər/', example: 'I use a ruler to draw lines.' },
+            { en: 'Bag', vi: 'Cặp sách', emoji: '🎒', phonetic: '/bæɡ/', example: 'My bag is heavy.' },
+            { en: 'Teacher', vi: 'Giáo viên', emoji: '👩‍🏫', phonetic: '/ˈtiː.tʃər/', example: 'The teacher is nice.' },
+            { en: 'Desk', vi: 'Bàn học', emoji: '🪑', phonetic: '/desk/', example: 'I sit at my desk.' }
+        ],
         parts: [
             {
                 part_number: 1,
@@ -116,10 +145,10 @@ const SAMPLE_UNITS = [
             },
             {
                 part_number: 3,
-                title: 'Part 3: Xếp Chữ Lớp Học Nhanh Trí',
+                title: 'Part 3: Xếp Từ Đặt Câu Lớp Học',
                 game_type: 'scramble',
                 category_code: 'school',
-                description: 'Giải mã các từ vựng học tập bị xáo trộn.'
+                description: 'Sắp xếp các từ có sẵn thành câu tiếng Anh đúng ngữ pháp về lớp học.'
             },
             {
                 part_number: 4,
