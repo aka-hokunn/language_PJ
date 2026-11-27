@@ -25,7 +25,7 @@ window.fetch = async function(input, init = {}) {
     const nextInit = { ...init, headers };
     let response = await nativeFetch(input, nextInit);
     const method = String(nextInit.method || 'GET').toUpperCase();
-    const isTeacherWrite = method !== 'GET' && /\/api\/(units|parts|ai\/set-key)/.test(url);
+    const isTeacherWrite = method !== 'GET' && /\/api\/(units|parts|categories|ai\/set-key)/.test(url);
     if (response.status === 401 && isTeacherWrite) {
         const entered = window.prompt('Nhập mã giáo viên để lưu bài học trên mây:');
         if (entered) {
@@ -39,13 +39,16 @@ window.fetch = async function(input, init = {}) {
 
 // ===== Page Navigation =====
 function showPage(pageId) {
-    // Stop any running game timers
+    // Stop any running game timers and cancel delayed callbacks if leaving gameplay
+    if (pageId !== 'gameplay' && typeof gameState !== 'undefined') {
+        gameState.isEnded = true;
+    }
     stopTimer();
 
-    // Stop background music if leaving gameplay
+    // Stop background music if leaving gameplay (keep musicEnabled preference intact for settings toggle)
     if (pageId !== 'gameplay' && window.soundEngine && typeof window.soundEngine.stopBgm === 'function') {
         window.soundEngine.stopBgm();
-        if (typeof updateBgmUI === 'function') updateBgmUI(false);
+        if (typeof updateBgmUI === 'function') updateBgmUI(window.soundEngine.musicEnabled);
     }
 
     // Close any open modals
@@ -138,21 +141,98 @@ function filterGames(difficulty) {
     });
 }
 
-// ===== Category Selection =====
+// ===== Category Selection & Dynamic Custom Topics =====
+window.CATEGORIES_LIST = [
+    { code: 'animals', name_vi: 'Động vật', emoji: '🐾', is_custom: false },
+    { code: 'fruits', name_vi: 'Trái cây', emoji: '🍎', is_custom: false },
+    { code: 'colors', name_vi: 'Màu sắc', emoji: '🎨', is_custom: false },
+    { code: 'family', name_vi: 'Gia đình', emoji: '👨‍👩‍👧‍👦', is_custom: false },
+    { code: 'food', name_vi: 'Đồ ăn', emoji: '🍕', is_custom: false },
+    { code: 'school', name_vi: 'Trường học', emoji: '🏫', is_custom: false },
+    { code: 'body', name_vi: 'Cơ thể', emoji: '🧍', is_custom: false },
+    { code: 'weather', name_vi: 'Thời tiết', emoji: '🌤️', is_custom: false },
+    { code: 'transport', name_vi: 'Phương tiện', emoji: '🚗', is_custom: false },
+    { code: 'nature', name_vi: 'Thiên nhiên', emoji: '🌿', is_custom: false }
+];
+
+function syncCategoriesMetadata(apiCategories = []) {
+    if (!Array.isArray(apiCategories) || apiCategories.length === 0) return;
+    const merged = [];
+    const seen = new Set();
+    apiCategories.forEach(cat => {
+        if (!cat || !cat.code || seen.has(cat.code)) return;
+        seen.add(cat.code);
+        merged.push({
+            id: cat.id,
+            code: cat.code,
+            name_vi: cat.name_vi || cat.code,
+            emoji: cat.emoji || '🏷️',
+            words_count: Number(cat.words_count || (VOCABULARY[cat.code] ? VOCABULARY[cat.code].length : 0)),
+            is_custom: Boolean(cat.is_custom)
+        });
+    });
+    window.CATEGORIES_LIST.forEach(def => {
+        if (!seen.has(def.code)) {
+            seen.add(def.code);
+            merged.push(def);
+        }
+    });
+    window.CATEGORIES_LIST = merged;
+    try {
+        localStorage.setItem('funwords_categories', JSON.stringify(merged));
+    } catch (e) {}
+    renderHomeCategories();
+    if (typeof refreshPartCategoryDropdown === 'function') {
+        refreshPartCategoryDropdown();
+    }
+}
+window.syncCategoriesMetadata = syncCategoriesMetadata;
+
+function renderHomeCategories() {
+    const scrollEl = document.getElementById('homeCategoriesScroll') || document.querySelector('.categories-scroll');
+    if (!scrollEl || !Array.isArray(window.CATEGORIES_LIST)) return;
+
+    scrollEl.innerHTML = window.CATEGORIES_LIST.map(cat => {
+        const vocabArr = (typeof VOCABULARY !== 'undefined' && VOCABULARY[cat.code]) ? VOCABULARY[cat.code] : [];
+        const wordCount = vocabArr.length || cat.words_count || 0;
+        const safeCode = String(cat.code).replace(/'/g, "\\'");
+        return `
+            <div class="category-chip" onclick="selectCategory('${safeCode}')">
+                <span class="category-emoji">${cat.emoji || '🏷️'}</span>
+                <span>${cat.name_vi}</span>
+                <span class="category-count">${wordCount > 0 ? `${wordCount} từ` : 'Chủ đề mới'}</span>
+            </div>
+        `;
+    }).join('');
+}
+window.renderHomeCategories = renderHomeCategories;
+
 function selectCategory(category) {
     gameState.category = category;
     showToast(`📚 Đã chọn chủ đề: ${getCategoryName(category)}`, 'info');
     showPage('games');
 }
 
-function getCategoryName(cat) {
+function getSingleCategoryName(code) {
+    const trimmed = String(code || '').trim();
+    if (!trimmed) return '';
+    const found = (window.CATEGORIES_LIST || []).find(c => c.code === trimmed);
+    if (found) return `${found.emoji || '🏷️'} ${found.name_vi}`;
+
     const names = {
         animals: '🐾 Động vật', fruits: '🍎 Trái cây', colors: '🎨 Màu sắc',
         family: '👨‍👩‍👧‍👦 Gia đình', food: '🍕 Đồ ăn', school: '🏫 Trường học',
         body: '🧍 Cơ thể', weather: '🌤️ Thời tiết', transport: '🚗 Phương tiện',
         nature: '🌿 Thiên nhiên'
     };
-    return names[cat] || cat;
+    return names[trimmed] || `🏷️ ${trimmed}`;
+}
+
+function getCategoryName(cat) {
+    if (!cat) return getSingleCategoryName('animals');
+    const parts = String(cat).split(',').map(s => s.trim()).filter(Boolean);
+    if (parts.length === 0) return getSingleCategoryName('animals');
+    return parts.map(getSingleCategoryName).join(', ');
 }
 
 // ===== Global User Stats (Được đồng bộ vĩnh viễn từ MySQL) =====
@@ -271,7 +351,7 @@ function populateAchievements() {
 const GAME_NAME_MAP = {
     wordmatch: 'Nối Từ',
     spelling: 'Đánh Vần',
-    scramble: 'Xếp Chữ',
+    scramble: 'Xếp Từ',
     flashcards: 'Thẻ Ghi Nhớ',
     fillblank: 'Điền Từ',
     wordcatcher: 'Bắt Từ'
@@ -1893,16 +1973,30 @@ function initNavScroll() {
 async function loadDataFromAPI() {
     const apiBase = window.location.origin.startsWith('http') ? '' : 'http://localhost:3000';
     try {
-        const [wordsRes, dailyWordsRes, fillBlankRes, userStatsRes] = await Promise.all([
+        const cachedCats = localStorage.getItem('funwords_categories');
+        if (cachedCats) {
+            try { syncCategoriesMetadata(JSON.parse(cachedCats)); } catch (e) {}
+        }
+    } catch (e) {}
+
+    try {
+        const [wordsRes, dailyWordsRes, fillBlankRes, userStatsRes, categoriesRes] = await Promise.all([
             fetch(`${apiBase}/api/words`),
             fetch(`${apiBase}/api/daily-words`),
             fetch(`${apiBase}/api/fill-blank`),
-            fetch(`${apiBase}/api/user-stats`)
+            fetch(`${apiBase}/api/user-stats`),
+            fetch(`${apiBase}/api/categories`)
         ]);
         
         if (wordsRes.ok) {
             const data = await wordsRes.json();
             if (data.success) VOCABULARY = data.data;
+        }
+        if (categoriesRes && categoriesRes.ok) {
+            const catData = await categoriesRes.json();
+            if (catData.success && Array.isArray(catData.data)) {
+                syncCategoriesMetadata(catData.data);
+            }
         }
         if (dailyWordsRes.ok) {
             const data = await dailyWordsRes.json();
@@ -1923,6 +2017,7 @@ async function loadDataFromAPI() {
         }
     } catch (error) {
         console.error("Không thể kết nối đến Backend. Đang dùng dữ liệu mẫu (offline mode).", error);
+        renderHomeCategories();
     }
 }
 
@@ -1977,12 +2072,12 @@ const SQUAD_DATA = {
     }
 };
 
-function interactCartoonCharacter(charId) {
+function interactCartoonCharacter(charId, options = {}) {
     const char = SQUAD_DATA[charId];
     if (!char) return;
 
-    // Play SFX
-    if (window.soundEngine && window.soundEngine.playSfx) {
+    // Play SFX only when directly clicked (not silent background idle ticks)
+    if (!options.silent && window.soundEngine && window.soundEngine.playSfx) {
         window.soundEngine.playSfx(char.sfx);
     }
 
@@ -2001,8 +2096,10 @@ function interactCartoonCharacter(charId) {
         setMascotSpeech(`${char.name}: "${phrase}"`, 3500);
     }
 
-    // Spawn floating fun particles
-    spawnSquadParticles(char.emojis);
+    // Spawn floating fun particles only on direct user click or active home page without open modals
+    if (!options.silent) {
+        spawnSquadParticles(char.emojis);
+    }
 }
 window.interactCartoonCharacter = interactCartoonCharacter;
 
@@ -2073,13 +2170,13 @@ const MORPH_WORLDS = {
 let currentMorphWorld = 'rainbow';
 let morphAutoPlayTimer = null;
 
-function switchMorphWorld(worldKey) {
+function switchMorphWorld(worldKey, options = {}) {
     if (!MORPH_WORLDS[worldKey]) return;
     currentMorphWorld = worldKey;
     const world = MORPH_WORLDS[worldKey];
 
     // Sound effect
-    if (window.soundEngine && window.soundEngine.playSfx) {
+    if (!options.silent && window.soundEngine && window.soundEngine.playSfx) {
         window.soundEngine.playSfx('morph');
     }
 
@@ -2208,13 +2305,13 @@ let currentPaletteIdx = 0;
 let currentMorphShape = 'circle';
 let morphLoopTimer = null;
 
-function setMorphShape(shapeKey) {
+function setMorphShape(shapeKey, options = {}) {
     if (!MORPH_SHAPES[shapeKey]) return;
     currentMorphShape = shapeKey;
     const shape = MORPH_SHAPES[shapeKey];
 
     // Sound effect
-    if (window.soundEngine && window.soundEngine.playSfx) {
+    if (!options.silent && window.soundEngine && window.soundEngine.playSfx) {
         window.soundEngine.playSfx('morph');
     }
 
@@ -2328,16 +2425,23 @@ function pokeMorphCharacter() {
 }
 window.pokeMorphCharacter = pokeMorphCharacter;
 
-function initMorphEngine() {
-    // Initial shape setup
-    setMorphShape('circle');
+function isHomePageIdleActive() {
+    const homePage = document.getElementById('page-home');
+    const anyOpenModal = document.querySelector('.modal-overlay.show');
+    return Boolean(homePage && homePage.classList.contains('active') && !anyOpenModal);
+}
 
-    // 1. Continuous Auto-Morph Loop for Character (Every 3.2 seconds)
+function initMorphEngine() {
+    // Initial shape setup (silent on page load)
+    setMorphShape('circle', { silent: true });
+
+    // 1. Continuous Auto-Morph Loop for Character (Every 3.2 seconds on Home page)
     const morphShapes = ['circle', 'square', 'star', 'triangle', 'drop'];
     let morphShapeIdx = 0;
     setInterval(() => {
+        if (!isHomePageIdleActive()) return;
         morphShapeIdx = (morphShapeIdx + 1) % morphShapes.length;
-        setMorphShape(morphShapes[morphShapeIdx]);
+        setMorphShape(morphShapes[morphShapeIdx], { silent: true });
         
         // Also cycle color palettes smoothly
         currentPaletteIdx = (currentPaletteIdx + 1) % MORPH_PALETTES.length;
@@ -2347,22 +2451,24 @@ function initMorphEngine() {
         }
     }, 3200);
 
-    // 2. Continuous Auto-Morph Loop for Hero World Themes (Every 7.5 seconds)
+    // 2. Continuous Auto-Morph Loop for Hero World Themes (Every 7.5 seconds on Home page)
     const worldKeys = Object.keys(MORPH_WORLDS);
     let worldIdx = 0;
     setInterval(() => {
+        if (!isHomePageIdleActive()) return;
         worldIdx = (worldIdx + 1) % worldKeys.length;
-        switchMorphWorld(worldKeys[worldIdx]);
+        switchMorphWorld(worldKeys[worldIdx], { silent: true });
     }, 7500);
 }
 
 function initCartoonSquad() {
-    // Continuous automatic antics for the Cartoon Characters (Every 3.8 seconds)
+    // Continuous automatic antics for the Cartoon Characters (Every 3.8 seconds on Home page)
     const squadKeys = ['rexy', 'pip', 'mimi', 'octo'];
     let squadIdx = 0;
     setInterval(() => {
+        if (!isHomePageIdleActive()) return;
         squadIdx = (squadIdx + 1) % squadKeys.length;
-        interactCartoonCharacter(squadKeys[squadIdx]);
+        interactCartoonCharacter(squadKeys[squadIdx], { silent: true });
     }, 3800);
 }
 
