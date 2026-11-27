@@ -16,7 +16,26 @@ let gameState = {
     startTime: null,
     category: 'animals',
     words: [],
+    isEnded: false
 };
+
+// ===== Safe Escaping Helpers =====
+function escapeHtml(str) {
+    return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
+function escapeJsStr(str) {
+    return String(str ?? '')
+        .replace(/\\/g, '\\\\')
+        .replace(/'/g, "\\'")
+        .replace(/"/g, '\\"')
+        .replace(/\n/g, ' ');
+}
 
 // ===== Utility Functions =====
 function shuffle(arr) {
@@ -28,19 +47,48 @@ function shuffle(arr) {
     return a;
 }
 
+function getWordsForCategorySpec(catSpec) {
+    const spec = String(catSpec || gameState.category || 'animals').trim();
+    if (!spec || spec === 'all') {
+        const all = [];
+        Object.values(VOCABULARY).forEach(w => all.push(...w));
+        return all;
+    }
+
+    const codes = spec.split(',').map(s => s.trim()).filter(Boolean);
+    const collected = [];
+    const seen = new Set();
+
+    codes.forEach(code => {
+        const list = VOCABULARY[code];
+        if (Array.isArray(list)) {
+            list.forEach(w => {
+                const k = String(w.en || '').toLowerCase();
+                if (k && !seen.has(k)) {
+                    seen.add(k);
+                    collected.push(w);
+                }
+            });
+        }
+    });
+
+    // Nếu chủ đề tùy chỉnh mới tạo chưa có từ riêng trong VOCABULARY chung, ưu tiên dùng từ của Unit hiện tại
+    if (collected.length === 0 && Array.isArray(gameState.unitWords) && gameState.unitWords.length > 0) {
+        return [...gameState.unitWords];
+    }
+
+    if (collected.length === 0) {
+        Object.values(VOCABULARY).forEach(w => collected.push(...w));
+    }
+    return collected;
+}
+
 function getRandomWords(count, category, allowDuplicates = false) {
     let pool = [];
     if (gameState.customWords && gameState.customWords.length > 0) {
         pool = [...gameState.customWords];
     } else {
-        const cat = category || gameState.category;
-        if (cat === 'all') {
-            Object.values(VOCABULARY).forEach(w => pool.push(...w));
-        } else if (VOCABULARY[cat]) {
-            pool = [...VOCABULARY[cat]];
-        } else {
-            Object.values(VOCABULARY).forEach(w => pool.push(...w));
-        }
+        pool = getWordsForCategorySpec(category || gameState.category);
     }
     if (pool.length === 0) {
         Object.values(VOCABULARY).forEach(w => pool.push(...w));
@@ -50,10 +98,14 @@ function getRandomWords(count, category, allowDuplicates = false) {
     }
     if (!allowDuplicates) {
         // Bổ sung thêm từ vựng theo chủ đề để đủ số lượng thẻ mà không bị trùng lặp
-        const cat = category || gameState.category;
-        const backupPool = (cat && VOCABULARY[cat]) ? VOCABULARY[cat] : Object.values(VOCABULARY).flat();
-        const existingEns = new Set(pool.map(w => w.en.toLowerCase()));
-        const extraWords = shuffle(backupPool.filter(w => !existingEns.has(w.en.toLowerCase())));
+        const backupPool = getWordsForCategorySpec(category || gameState.category);
+        const existingEns = new Set(pool.map(w => String(w.en || '').toLowerCase()));
+        let extraWords = shuffle(backupPool.filter(w => !existingEns.has(String(w.en || '').toLowerCase())));
+        if (pool.length + extraWords.length < count) {
+            const globalWords = Object.values(VOCABULARY).flat();
+            const moreWords = shuffle(globalWords.filter(w => !existingEns.has(String(w.en || '').toLowerCase()) && !extraWords.some(ew => ew.en.toLowerCase() === w.en.toLowerCase())));
+            extraWords = [...extraWords, ...moreWords];
+        }
         const combined = [...pool, ...extraWords];
         return combined.slice(0, count);
     }
@@ -65,11 +117,142 @@ function getRandomWords(count, category, allowDuplicates = false) {
     return result.slice(0, count);
 }
 
+// ===== Sentence Scramble Helpers (Xếp Từ Thành Câu) =====
+function tokenizeSentenceForScramble(rawSentence) {
+    const trimmed = String(rawSentence || '').trim().replace(/\s+/g, ' ');
+    if (!trimmed) {
+        return { tokens: [], punct: '.', cleanSentence: '' };
+    }
+    const punctMatch = trimmed.match(/([.!?]+)$/);
+    const punct = punctMatch ? punctMatch[1].charAt(0) : '.';
+    const withoutEndPunct = trimmed.replace(/[.!?]+$/, '').trim();
+
+    const tokens = withoutEndPunct
+        .split(/\s+/)
+        .map(tok => tok.replace(/^["'“”‘’([,;:]+|[,;:"'“”‘’)\]]+$/g, ''))
+        .filter(Boolean);
+
+    return {
+        tokens,
+        punct,
+        cleanSentence: tokens.length > 0 ? `${tokens.join(' ')}${punct}` : ''
+    };
+}
+
+function shuffleWordsForScramble(tokens) {
+    if (!Array.isArray(tokens) || tokens.length <= 1) return [...(tokens || [])];
+    const originalLower = tokens.map(t => t.toLowerCase()).join(' ');
+    const hasDistinctWords = new Set(tokens.map(t => t.toLowerCase())).size > 1;
+    let attempt = shuffle(tokens);
+    if (hasDistinctWords) {
+        for (let tries = 0; tries < 12; tries++) {
+            if (attempt.map(t => t.toLowerCase()).join(' ') !== originalLower) break;
+            attempt = shuffle(tokens);
+        }
+        // Nếu 2 từ ngẫu nhiên vẫn trùng thứ tự thì đảo ngược trực tiếp để đảm bảo luôn khác câu gốc
+        if (attempt.map(t => t.toLowerCase()).join(' ') === originalLower) {
+            attempt = [...tokens].reverse();
+        }
+    }
+    return attempt;
+}
+
+function buildScrambleSentenceItem(wordObj) {
+    const enRaw = String(wordObj?.en || wordObj?.word_en || '').trim();
+    const viRaw = String(wordObj?.vi || wordObj?.word_vi || '').trim();
+    const emoji = wordObj?.emoji || '⭐';
+    const exRaw = String(wordObj?.example || '').trim();
+
+    let candidateSentence = '';
+    let isDirectSentence = false;
+
+    // Trường hợp giáo viên nhập trực tiếp cả câu vào trường Từ Tiếng Anh
+    if (!exRaw && enRaw.split(/\s+/).filter(Boolean).length >= 3) {
+        candidateSentence = enRaw;
+        isDirectSentence = true;
+    } else if (exRaw && tokenizeSentenceForScramble(exRaw).tokens.length >= 2) {
+        candidateSentence = exRaw;
+    } else {
+        const lower = enRaw.toLowerCase();
+        const uncountable = new Set(['water', 'milk', 'rice', 'bread', 'soup', 'tea', 'coffee', 'juice', 'meat', 'rain', 'snow', 'wind', 'grass', 'music', 'people', 'clothes', 'shoes', 'socks']);
+        if (uncountable.has(lower) || lower.endsWith('s')) {
+            candidateSentence = `I can see ${lower}.`;
+        } else {
+            const article = /^[aeiou]/.test(lower) ? 'an' : 'a';
+            candidateSentence = `This is ${article} ${lower}.`;
+        }
+    }
+
+    const parsed = tokenizeSentenceForScramble(candidateSentence);
+    return {
+        en: enRaw || parsed.cleanSentence,
+        vi: viRaw,
+        emoji,
+        sentence: parsed.cleanSentence,
+        tokens: parsed.tokens,
+        punct: parsed.punct,
+        isDirectSentence
+    };
+}
+
+function buildFillBlankQuestionsFromWords(wordList) {
+    if (!Array.isArray(wordList) || wordList.length === 0) return [];
+    const distractorPool = [
+        ...wordList.map(w => String(w.en || '').trim()).filter(Boolean),
+        ...getWordsForCategorySpec(gameState.category).map(w => String(w.en || '').trim()).filter(Boolean),
+        'cat', 'dog', 'apple', 'book', 'sun', 'car'
+    ];
+
+    return wordList.map(w => {
+        const target = String(w.en || '').trim();
+        const example = String(w.example || '').trim();
+        let sentence = '';
+        let answer = target;
+
+        if (example) {
+            const escaped = target.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+            const regex = new RegExp(`\\b(${escaped}(?:s|es)?)\\b`, 'i');
+            const match = example.match(regex);
+            if (match) {
+                answer = match[1];
+                sentence = example.replace(regex, '___');
+            }
+        }
+        if (!sentence || !sentence.includes('___')) {
+            const lower = target.toLowerCase();
+            const article = /^[aeiou]/.test(lower) ? 'an' : 'a';
+            sentence = lower.endsWith('s') ? `Look at the ___.` : `This is ${article} ___.`;
+            answer = lower;
+        }
+
+        const uniqueDistractors = [];
+        const usedLower = new Set([answer.toLowerCase()]);
+        for (const cand of shuffle(distractorPool)) {
+            const cLower = cand.toLowerCase();
+            if (!usedLower.has(cLower)) {
+                usedLower.add(cLower);
+                uniqueDistractors.push(answer[0] === answer[0]?.toUpperCase() && answer[0] !== answer[0]?.toLowerCase()
+                    ? cand.charAt(0).toUpperCase() + cand.slice(1).toLowerCase()
+                    : cand.toLowerCase());
+                if (uniqueDistractors.length >= 3) break;
+            }
+        }
+
+        return {
+            sentence,
+            answer,
+            options: [answer, ...uniqueDistractors],
+            hint: `${w.emoji || '💡'} ${w.vi || ''}`.trim()
+        };
+    });
+}
+
 function updateGameUI() {
     document.getElementById('gpScore').textContent = gameState.score;
     document.getElementById('gpLives').textContent = gameState.lives;
     document.getElementById('gpTimer').textContent = gameState.timer;
-    const progress = (gameState.currentQuestion / gameState.totalQuestions) * 100;
+    const total = Math.max(1, gameState.totalQuestions || 1);
+    const progress = Math.min(100, (gameState.currentQuestion / total) * 100);
     document.getElementById('gpProgress').style.width = progress + '%';
     document.getElementById('gpProgressText').textContent = `${gameState.currentQuestion}/${gameState.totalQuestions}`;
 }
@@ -77,6 +260,10 @@ function updateGameUI() {
 function startTimer() {
     clearInterval(gameState.timerInterval);
     gameState.timerInterval = setInterval(() => {
+        if (gameState.isEnded) {
+            clearInterval(gameState.timerInterval);
+            return;
+        }
         gameState.timer--;
         document.getElementById('gpTimer').textContent = gameState.timer;
         if (gameState.timer <= 0) {
@@ -111,6 +298,7 @@ function resetGameState() {
     gameState.startTime = Date.now();
     gameState.words = [];
     gameState.mistakes = [];
+    gameState.isEnded = false;
     stopTimer();
 }
 
@@ -152,6 +340,7 @@ function showComboBanner(streak) {
 }
 
 function showFeedback(correct, word) {
+    if (gameState.isEnded) return;
     if (!correct && word && word.en) {
         gameState.mistakes = gameState.mistakes || [];
         if (!gameState.mistakes.some(item => item.en === word.en)) {
@@ -169,7 +358,7 @@ function showFeedback(correct, word) {
             if (window.soundEngine) window.soundEngine.playSfx('correct');
         }
         if (gameState.streak === 2 || gameState.streak === 4 || gameState.streak === 6) {
-            setTimeout(() => { if (typeof window.speakCheer === 'function') window.speakCheer(); }, 350);
+            setTimeout(() => { if (!gameState.isEnded && typeof window.speakCheer === 'function') window.speakCheer(); }, 350);
         }
     } else {
         gameState.streak = 0;
@@ -191,7 +380,6 @@ function showFeedback(correct, word) {
     const avatarClass = correct ? 'bounce-spin' : 'wobble-fall';
     const bubbleClass = correct ? 'correct-bubble' : 'wrong-bubble';
 
-    // Các hạt hiệu ứng lấp lánh / giọt mồ hôi bay xung quanh
     const flyingEmojis = correct ? ['✨', '⭐', '🎉', '💫', '💖'] : ['💦', '🍌', '💫', '❓'];
     const flyingHtml = flyingEmojis.map((em, i) => {
         const angle = (i / flyingEmojis.length) * 2 * Math.PI;
@@ -217,6 +405,8 @@ function showFeedback(correct, word) {
 }
 
 function endGame() {
+    if (gameState.isEnded) return;
+    gameState.isEnded = true;
     stopTimer();
     if (window.soundEngine && typeof window.soundEngine.stopBgm === 'function') {
         window.soundEngine.stopBgm();
@@ -251,7 +441,7 @@ function endGame() {
     if (reviewEl) {
         const mistakes = gameState.mistakes || [];
         reviewEl.innerHTML = mistakes.length
-            ? `<h3>Ôn lại từ chưa đúng</h3>${mistakes.map(item => `<div class="review-word"><strong>${item.en}</strong><span>${item.vi}</span></div>`).join('')}`
+            ? `<h3>Ôn lại từ chưa đúng</h3>${mistakes.map(item => `<div class="review-word"><strong>${escapeHtml(item.en)}</strong><span>${escapeHtml(item.vi)}</span></div>`).join('')}`
             : '';
     }
 
@@ -357,12 +547,12 @@ function nextTeachingPart() {
         showPage('curriculum');
         return;
     }
-    const unit = UNITS_DATA.find(u => u.id === gameState.currentUnitId);
+    const unit = UNITS_DATA.find(u => Number(u.id) === Number(gameState.currentUnitId));
     if (!unit || !unit.parts) {
         showPage('curriculum');
         return;
     }
-    const currentIndex = unit.parts.findIndex(p => p.id === gameState.currentPartId);
+    const currentIndex = unit.parts.findIndex(p => Number(p.id) === Number(gameState.currentPartId));
     if (currentIndex !== -1 && currentIndex < unit.parts.length - 1) {
         const nextPart = unit.parts[currentIndex + 1];
         launchPartGame(unit.id, nextPart.id);
@@ -377,12 +567,15 @@ function initWordMatch() {
     const container = document.getElementById('gameplayContainer');
     document.getElementById('gameplayTitle').textContent = '🎯 Nối Từ';
     
-    const words = getRandomWords(5);
+    const desiredCount = (gameState.customWords && gameState.customWords.length >= 2)
+        ? Math.min(6, gameState.customWords.length)
+        : 5;
+    const words = getRandomWords(desiredCount);
     gameState.words = words;
     gameState.totalQuestions = words.length;
     gameState.timer = 90;
 
-    const shuffledVi = shuffle(words.map(w => ({ vi: w.vi, en: w.en })));
+    const shuffledVi = shuffle(words.map((w, origIdx) => ({ vi: w.vi, en: w.en, origIdx })));
 
     let selectedEn = null;
     let selectedEnIndex = null;
@@ -399,16 +592,16 @@ function initWordMatch() {
                 <div class="match-column">
                     <div class="match-column-title">🇬🇧 Tiếng Anh</div>
                     ${words.map((w, i) => `
-                        <div class="match-item en-item" data-word="${w.en}" data-index="${i}" onclick="selectMatchItem(this, 'en')">
-                            ${w.emoji} ${w.en}
+                        <div class="match-item en-item" data-word="${escapeHtml(w.en)}" data-index="${i}" onclick="selectMatchItem(this, 'en')">
+                            ${w.emoji || '⭐'} ${escapeHtml(w.en)}
                         </div>
                     `).join('')}
                 </div>
                 <div class="match-column">
                     <div class="match-column-title">🇻🇳 Tiếng Việt</div>
                     ${shuffledVi.map((w, i) => `
-                        <div class="match-item vi-item" data-word="${w.en}" data-index="${i}" onclick="selectMatchItem(this, 'vi')">
-                            ${w.vi}
+                        <div class="match-item vi-item" data-word="${escapeHtml(w.en)}" data-index="${i}" onclick="selectMatchItem(this, 'vi')">
+                            ${escapeHtml(w.vi)}
                         </div>
                     `).join('')}
                 </div>
@@ -417,7 +610,7 @@ function initWordMatch() {
     `;
 
     window.selectMatchItem = function(el, type) {
-        if (isEvaluating || el.classList.contains('matched')) return;
+        if (gameState.isEnded || isEvaluating || el.classList.contains('matched')) return;
 
         if (type === 'en') {
             if (window.soundEngine) window.soundEngine.playSfx('pop');
@@ -430,7 +623,7 @@ function initWordMatch() {
                 if (window.soundEngine) window.soundEngine.playSfx('boing');
                 return;
             }
-            const isCorrect = (el.dataset.word === selectedEn);
+            const isCorrect = (el.dataset.word.toLowerCase() === selectedEn.toLowerCase());
             isEvaluating = true;
             
             if (isCorrect) {
@@ -451,7 +644,7 @@ function initWordMatch() {
                 }
             } else {
                 el.classList.add('wrong');
-                showFeedback(false, words.find(item => item.en === selectedEn));
+                showFeedback(false, words.find(item => item.en.toLowerCase() === selectedEn.toLowerCase()));
                 setTimeout(() => {
                     el.classList.remove('wrong');
                     container.querySelectorAll('.en-item').forEach(e => e.classList.remove('selected'));
@@ -473,7 +666,9 @@ function initSpelling() {
     const container = document.getElementById('gameplayContainer');
     document.getElementById('gameplayTitle').textContent = '🐝 Đánh Vần';
     
-    const words = getRandomWords(8, null, true);
+    const hasCustom = gameState.customWords && gameState.customWords.length > 0;
+    const count = hasCustom ? Math.min(10, gameState.customWords.length) : 8;
+    const words = getRandomWords(count, null, !hasCustom);
     gameState.words = words;
     gameState.totalQuestions = words.length;
     gameState.timer = 120;
@@ -488,6 +683,7 @@ function initSpelling() {
         }
         isProcessing = false;
 
+        if (gameState.isEnded) return;
         if (index >= words.length) {
             endGame();
             return;
@@ -503,7 +699,7 @@ function initSpelling() {
             } else if (char === '-') {
                 return `<span class="letter-hyphen">-</span>`;
             } else if (!/[a-zA-Z]/i.test(char)) {
-                return `<span class="letter-hyphen">${char}</span>`;
+                return `<span class="letter-hyphen">${escapeHtml(char)}</span>`;
             } else {
                 const idx = letterInputIndex++;
                 return `
@@ -516,13 +712,15 @@ function initSpelling() {
             }
         }).join('');
 
+        const safeSpeakWord = escapeJsStr(word.en);
+
         container.innerHTML = `
             <div class="spelling-game">
                 <div class="spelling-prompt">
                     <div class="spelling-emoji">${word.emoji || '⭐'}</div>
-                    <div class="spelling-meaning">${word.vi}</div>
-                    <div class="spelling-hint">"${word.example || ''}"</div>
-                    <button class="spelling-listen-btn" onclick="speakWord('${word.en}')">
+                    <div class="spelling-meaning">${escapeHtml(word.vi)}</div>
+                    <div class="spelling-hint">"${escapeHtml(word.example || '')}"</div>
+                    <button class="spelling-listen-btn" onclick="speakWord('${safeSpeakWord}')">
                         🔊 Nghe phát âm
                     </button>
                 </div>
@@ -557,18 +755,16 @@ function initSpelling() {
             </div>
         `;
 
-        // Focus ô nhập đầu tiên
         setTimeout(() => {
             const firstInput = container.querySelector('.letter-box');
             if (firstInput) firstInput.focus();
         }, 100);
 
-        // Tự động phát âm từ
-        setTimeout(() => speakWord(word.en), 400);
+        setTimeout(() => { if (!gameState.isEnded) speakWord(word.en); }, 400);
     }
 
-    // Kiểm tra đúng / sai đáp án
     window.checkSpellingAnswer = function(isAuto = false) {
+        if (gameState.isEnded) return;
         const inputs = Array.from(container.querySelectorAll('.letter-box'));
         if (inputs.length === 0 || isProcessing) return;
 
@@ -578,7 +774,6 @@ function initSpelling() {
         const correct = targetWord.en.toLowerCase().replace(/[^a-z]/gi, '');
         const answer = inputs.map(inp => (inp.value || '').toLowerCase()).join('');
 
-        // Nếu người chơi chủ động bấm nút "Kiểm Tra" nhưng chưa điền đủ
         if (!isAuto && answer.length < correct.length) {
             const firstEmpty = inputs.find(inp => !inp.value);
             if (firstEmpty) {
@@ -593,7 +788,6 @@ function initSpelling() {
         isProcessing = true;
 
         if (answer === correct) {
-            // Đúng đáp án
             inputs.forEach(inp => {
                 inp.disabled = true;
                 inp.classList.add('correct');
@@ -602,22 +796,19 @@ function initSpelling() {
             gameState.currentQuestion++;
             updateGameUI();
 
-            // Đổi nút Tiếp Theo thành trạng thái chúc mừng
             const nextBtn = document.getElementById('spellingNextBtn');
             if (nextBtn) {
                 nextBtn.classList.add('highlight-next');
                 nextBtn.textContent = 'Câu Tiếp ➔ 🎉';
             }
 
-            // Phát lại phát âm chuẩn của từ
-            setTimeout(() => speakWord(targetWord.en), 300);
+            setTimeout(() => { if (!gameState.isEnded) speakWord(targetWord.en); }, 300);
 
             // Tự động chuyển câu sau 1.3 giây nếu người chơi không tự bấm
             autoNextTimer = setTimeout(() => {
-                nextSpellingWord(true);
+                window.nextSpellingWord(true);
             }, 1300);
         } else {
-            // Sai đáp án
             inputs.forEach((inp, i) => {
                 if (inp.value.toLowerCase() !== correct[i]) {
                     inp.classList.add('wrong');
@@ -626,10 +817,10 @@ function initSpelling() {
             showFeedback(false, targetWord);
 
             setTimeout(() => {
+                if (gameState.isEnded) return;
                 inputs.forEach(inp => {
                     inp.classList.remove('wrong');
                 });
-                // Focus vào ô sai đầu tiên để sửa
                 const firstWrong = inputs.find((inp, i) => inp.value.toLowerCase() !== correct[i]) || inputs[0];
                 if (firstWrong) {
                     firstWrong.focus();
@@ -641,14 +832,13 @@ function initSpelling() {
         }
     };
 
-    // Chuyển sang câu tiếp theo
     window.nextSpellingWord = function(fromCorrect = false) {
         if (autoNextTimer) {
             clearTimeout(autoNextTimer);
             autoNextTimer = null;
         }
+        if (gameState.isEnded) return;
 
-        // Nếu chuyển do người chơi bấm "Bỏ qua" khi chưa đúng
         if (!fromCorrect) {
             gameState.currentQuestion++;
             updateGameUI();
@@ -658,9 +848,8 @@ function initSpelling() {
         showSpellingWord(currentWordIndex);
     };
 
-    // Gợi ý 1 chữ cái còn thiếu hoặc sai
     window.hintSpellingLetter = function() {
-        if (isProcessing) return;
+        if (isProcessing || gameState.isEnded) return;
         const targetWord = words[currentWordIndex];
         if (!targetWord) return;
 
@@ -674,9 +863,8 @@ function initSpelling() {
                 setTimeout(() => inputs[i].classList.remove('hint-glow'), 600);
                 if (window.soundEngine) window.soundEngine.playSfx('pop');
                 
-                // Nếu là ô cuối thì kiểm tra luôn
                 if (i === inputs.length - 1 || inputs.every(inp => inp.value)) {
-                    setTimeout(() => checkSpellingAnswer(true), 200);
+                    setTimeout(() => window.checkSpellingAnswer(true), 200);
                 } else if (i < inputs.length - 1) {
                     inputs[i + 1].focus();
                 }
@@ -685,9 +873,8 @@ function initSpelling() {
         }
     };
 
-    // Xóa tất cả để gõ lại từ đầu
     window.clearSpellingInputs = function() {
-        if (isProcessing) return;
+        if (isProcessing || gameState.isEnded) return;
         const inputs = Array.from(container.querySelectorAll('.letter-box'));
         inputs.forEach(inp => {
             inp.value = '';
@@ -705,7 +892,7 @@ function initSpelling() {
 
         if (e.key === 'Enter') {
             e.preventDefault();
-            checkSpellingAnswer();
+            window.checkSpellingAnswer();
         } else if (e.key === 'Backspace') {
             if (window.soundEngine) window.soundEngine.playSfx('click');
             if (index > 0 && !input.value) {
@@ -720,9 +907,7 @@ function initSpelling() {
         }
     };
 
-    window.handleSpellingKeyup = function(e, index) {
-        // Hỗ trợ đồng bộ
-    };
+    window.handleSpellingKeyup = function() {};
 
     window.handleSpellingInput = function(e, index) {
         const inputs = Array.from(container.querySelectorAll('.letter-box'));
@@ -737,10 +922,9 @@ function initSpelling() {
             }
         }
 
-        // Tự động kiểm tra nếu đã điền đủ các ô
         const allFilled = inputs.length > 0 && inputs.every(inp => inp.value);
         if (allFilled) {
-            checkSpellingAnswer(true);
+            window.checkSpellingAnswer(true);
         }
     };
 
@@ -751,8 +935,8 @@ function initSpelling() {
             if (window.soundEngine) window.soundEngine.playSfx('pop');
             emptyInput.value = letter.toLowerCase();
             const idx = parseInt(emptyInput.dataset.index);
-            const event = new Event('input');
-            handleSpellingInput(event, idx);
+            const event = typeof Event === 'function' ? new Event('input') : {};
+            window.handleSpellingInput(event, idx);
         }
     };
 
@@ -772,140 +956,306 @@ function initSpelling() {
     updateGameUI();
 }
 
-// ===== GAME 3: Word Scramble =====
+// ===== GAME 3: Sentence Word Arrangement (Xếp Từ Thành Câu) =====
 function initScramble() {
     const container = document.getElementById('gameplayContainer');
-    document.getElementById('gameplayTitle').textContent = '🧩 Xếp Chữ';
-    
-    const words = getRandomWords(8, null, true);
-    gameState.words = words;
-    gameState.totalQuestions = words.length;
-    gameState.timer = 120;
-    let currentWordIndex = 0;
-    let selectedLetters = [];
+    document.getElementById('gameplayTitle').textContent = '🧩 Xếp Từ';
 
-    function showScrambleWord(index) {
-        if (index >= words.length) {
+    let sentenceItems = [];
+    const hasCustomWords = gameState.customWords && gameState.customWords.length > 0;
+    if (hasCustomWords) {
+        const picked = getRandomWords(Math.min(10, gameState.customWords.length), null, false);
+        sentenceItems = picked.map(buildScrambleSentenceItem);
+    } else if (gameState.customQuestions && gameState.customQuestions.length > 0) {
+        sentenceItems = shuffle([...gameState.customQuestions]).slice(0, 8).map(q => {
+            const fullSentence = String(q.sentence || '').replace(/___+/g, q.answer || '');
+            const parsed = tokenizeSentenceForScramble(fullSentence);
+            return {
+                en: q.answer || fullSentence,
+                vi: q.hint || '',
+                emoji: '📝',
+                sentence: parsed.cleanSentence,
+                tokens: parsed.tokens,
+                punct: parsed.punct,
+                isDirectSentence: true
+            };
+        });
+    } else {
+        const words = getRandomWords(8, null, false);
+        sentenceItems = words.map(buildScrambleSentenceItem);
+    }
+
+    // Lọc đảm bảo mọi câu đều có ít nhất 2 từ trở lên để sắp xếp
+    sentenceItems = sentenceItems.filter(item => item.tokens && item.tokens.length >= 2);
+    if (sentenceItems.length === 0) {
+        sentenceItems = [
+            buildScrambleSentenceItem({ en: 'Cat', vi: 'Con mèo', emoji: '🐱', example: 'The cat is sleeping.' }),
+            buildScrambleSentenceItem({ en: 'Apple', vi: 'Quả táo', emoji: '🍎', example: 'I eat an apple every day.' })
+        ];
+    }
+
+    gameState.words = sentenceItems;
+    gameState.totalQuestions = sentenceItems.length;
+    gameState.timer = 150;
+
+    let currentIndex = 0;
+    let selectedWords = []; // [{ word, bankIndex }]
+    let currentScrambledBank = [];
+    let isScrambleLocked = false;
+    let autoNextScrambleTimer = null;
+
+    function renderAnswerTray(item) {
+        const answerArea = document.getElementById('scrambleAnswer');
+        if (!answerArea) return;
+
+        if (selectedWords.length === 0) {
+            answerArea.innerHTML = `
+                <div class="scramble-empty-placeholder">
+                    👆 Nhấn chọn các từ có sẵn bên dưới để sắp xếp thành câu đúng (${item.tokens.length} từ)
+                </div>
+                <span class="scramble-punct-badge">${escapeHtml(item.punct)}</span>
+            `;
+        } else {
+            answerArea.innerHTML = `
+                ${selectedWords.map((sw, placedIdx) => `
+                    <button type="button" class="scramble-placed-word" data-placed-index="${placedIdx}" onclick="removeScrambleWord(${placedIdx})" title="Nhấn để bỏ từ này xuống">
+                        ${escapeHtml(sw.word)}
+                    </button>
+                `).join('')}
+                <span class="scramble-punct-badge">${escapeHtml(item.punct)}</span>
+            `;
+        }
+    }
+
+    function showScrambleSentence(index) {
+        if (autoNextScrambleTimer) {
+            clearTimeout(autoNextScrambleTimer);
+            autoNextScrambleTimer = null;
+        }
+        isScrambleLocked = false;
+
+        if (gameState.isEnded) return;
+        if (index >= sentenceItems.length) {
             endGame();
             return;
         }
 
-        const word = words[index];
-        const cleanLetters = word.en.toUpperCase().replace(/[^A-Z]/g, '').split('');
-        const scrambled = shuffle(cleanLetters);
-        selectedLetters = [];
+        const item = sentenceItems[index];
+        currentScrambledBank = shuffleWordsForScramble(item.tokens);
+        selectedWords = [];
 
-        // Hỗ trợ hiển thị từ ghép (ngăn cách bởi khoảng trắng)
-        const subWords = word.en.toUpperCase().split(/\s+/);
-        let slotCounter = 0;
-
-        const slotsHtml = subWords.map((sw) => {
-            const swSlots = sw.split('').map(() => {
-                const sIdx = slotCounter++;
-                return `<div class="scramble-slot" data-slot-index="${sIdx}"></div>`;
-            }).join('');
-            return `<div class="scramble-word-group">${swSlots}</div>`;
-        }).join('<span class="scramble-word-gap">&nbsp;</span>');
+        const clueHtml = item.isDirectSentence
+            ? `Gợi ý nghĩa: <strong>${escapeHtml(item.vi || 'Hãy sắp xếp thành câu hoàn chỉnh')}</strong>`
+            : `Từ khóa: <strong>${escapeHtml(item.en)}</strong> ${item.vi ? `(${escapeHtml(item.vi)})` : ''}`;
 
         container.innerHTML = `
-            <div class="scramble-game">
+            <div class="scramble-game sentence-scramble-mode">
                 <div class="scramble-prompt">
-                    <div class="scramble-hint-emoji">${word.emoji || '⭐'}</div>
-                    <div class="scramble-meaning">Gợi ý: <strong>${word.vi}</strong></div>
+                    <div class="scramble-hint-emoji">${item.emoji || '🧩'}</div>
+                    <div class="scramble-meaning">${clueHtml}</div>
+                    <p class="scramble-instruction">Sắp xếp các từ có sẵn bên dưới thành câu tiếng Anh đúng:</p>
+                    <button type="button" class="spelling-listen-btn" onclick="speakScrambleCurrentSentence()">
+                        🔊 Nghe câu mẫu
+                    </button>
                 </div>
-                <div class="scramble-answer-area" id="scrambleAnswer">
-                    ${slotsHtml}
-                </div>
-                <div class="scramble-letters" id="scrambleLetters">
-                    ${scrambled.map((l, i) => `
-                        <button class="scramble-letter" data-letter="${l}" data-index="${i}" onclick="selectScrambleLetter(this)">
-                            ${l}
+
+                <div class="scramble-answer-area scramble-sentence-tray" id="scrambleAnswer"></div>
+
+                <div class="scramble-words-bank" id="scrambleWords">
+                    ${currentScrambledBank.map((wordToken, i) => `
+                        <button type="button" class="scramble-word-btn" data-word-index="${i}" onclick="selectScrambleWord(this)">
+                            ${escapeHtml(wordToken)}
                         </button>
                     `).join('')}
                 </div>
+
+                <div class="spelling-action-bar scramble-action-bar">
+                    <button type="button" class="spelling-act-btn btn-hint" onclick="hintScrambleWord()" title="Gợi ý từ đúng tiếp theo">
+                        💡 Gợi Ý Từ
+                    </button>
+                    <button type="button" class="spelling-act-btn btn-clear" onclick="clearScrambleWords()" title="Xếp lại câu từ đầu">
+                        🔄 Xếp Lại
+                    </button>
+                    <button type="button" class="spelling-act-btn btn-check" id="scrambleCheckBtn" onclick="checkScrambleSentence()" title="Kiểm tra câu vừa ghép">
+                        ✅ Kiểm Tra
+                    </button>
+                    <button type="button" class="spelling-act-btn btn-next" id="scrambleNextBtn" onclick="nextScrambleSentence()" title="Chuyển sang câu tiếp theo">
+                        Câu Tiếp ➔
+                    </button>
+                </div>
             </div>
         `;
+
+        renderAnswerTray(item);
     }
 
-    let isScrambleLocked = false;
+    window.speakScrambleCurrentSentence = function() {
+        const item = sentenceItems[currentIndex];
+        if (item && item.sentence && typeof speakWord === 'function') {
+            speakWord(item.sentence);
+        }
+    };
 
-    window.selectScrambleLetter = function(btn) {
-        if (isScrambleLocked || btn.classList.contains('used')) return;
+    window.selectScrambleWord = function(btn) {
+        if (gameState.isEnded || isScrambleLocked || !btn || btn.classList.contains('used')) return;
+        const item = sentenceItems[currentIndex];
+        if (!item) return;
+
+        const bankIndex = parseInt(btn.dataset.wordIndex, 10);
+        const wordToken = currentScrambledBank[bankIndex];
+        if (wordToken === undefined) return;
 
         if (window.soundEngine) window.soundEngine.playSfx('pop');
         btn.classList.add('used');
-        selectedLetters.push({ letter: btn.dataset.letter, index: btn.dataset.index });
+        selectedWords.push({ word: wordToken, bankIndex });
+        renderAnswerTray(item);
 
-        // Cập nhật ô đáp án
-        const slots = container.querySelectorAll('.scramble-slot');
-        const slot = slots[selectedLetters.length - 1];
-        if (slot) {
-            slot.textContent = btn.dataset.letter;
-            slot.classList.add('filled');
-            slot.onclick = function() {
-                removeScrambleLetter(selectedLetters.length - 1);
-            };
-        }
-
-        // Kiểm tra khi đã điền đủ các chữ cái
-        const targetClean = words[currentWordIndex].en.toUpperCase().replace(/[^A-Z]/g, '');
-        if (selectedLetters.length === targetClean.length) {
-            isScrambleLocked = true;
-            const answer = selectedLetters.map(s => s.letter).join('');
-
-            if (answer === targetClean) {
-                showFeedback(true);
-                gameState.currentQuestion++;
-                updateGameUI();
-                currentWordIndex++;
-                setTimeout(() => {
-                    isScrambleLocked = false;
-                    showScrambleWord(currentWordIndex);
-                }, 800);
-            } else {
-                showFeedback(false, words[currentWordIndex]);
-                updateGameUI();
-                // Reset khi sai
-                setTimeout(() => {
-                    selectedLetters = [];
-                    const allBtns = container.querySelectorAll('.scramble-letter');
-                    allBtns.forEach(b => b.classList.remove('used'));
-                    const allSlots = container.querySelectorAll('.scramble-slot');
-                    allSlots.forEach(s => {
-                        s.textContent = '';
-                        s.classList.remove('filled');
-                    });
-                    isScrambleLocked = false;
-                }, 600);
-            }
+        // Tự động kiểm tra ngay khi người chơi đã xếp hết các từ có sẵn
+        if (selectedWords.length === item.tokens.length) {
+            window.checkScrambleSentence(true);
         }
     };
 
-    window.removeScrambleLetter = function(slotIndex) {
-        if (slotIndex < 0 || slotIndex >= selectedLetters.length) return;
+    window.removeScrambleWord = function(placedIndex) {
+        if (gameState.isEnded || isScrambleLocked) return;
+        const item = sentenceItems[currentIndex];
+        if (!item || placedIndex < 0 || placedIndex >= selectedWords.length) return;
+
         if (window.soundEngine) window.soundEngine.playSfx('boing');
-        const removed = selectedLetters.splice(slotIndex);
-        
-        // Kích hoạt lại các nút chữ cái
-        removed.forEach(item => {
-            const btn = container.querySelector(`.scramble-letter[data-index="${item.index}"]`);
+        const [removed] = selectedWords.splice(placedIndex, 1);
+        if (removed !== undefined) {
+            const btn = container.querySelector(`.scramble-word-btn[data-word-index="${removed.bankIndex}"]`);
             if (btn) btn.classList.remove('used');
-        });
-
-        // Cập nhật lại các ô
-        const slots = container.querySelectorAll('.scramble-slot');
-        slots.forEach((slot, i) => {
-            if (i < selectedLetters.length) {
-                slot.textContent = selectedLetters[i].letter;
-                slot.classList.add('filled');
-            } else {
-                slot.textContent = '';
-                slot.classList.remove('filled');
-            }
-        });
+        }
+        renderAnswerTray(item);
     };
 
-    showScrambleWord(0);
+    window.clearScrambleWords = function() {
+        if (gameState.isEnded || isScrambleLocked) return;
+        const item = sentenceItems[currentIndex];
+        if (!item) return;
+
+        selectedWords = [];
+        container.querySelectorAll('.scramble-word-btn').forEach(b => b.classList.remove('used'));
+        renderAnswerTray(item);
+        if (window.soundEngine) window.soundEngine.playSfx('click');
+    };
+
+    window.hintScrambleWord = function() {
+        if (gameState.isEnded || isScrambleLocked) return;
+        const item = sentenceItems[currentIndex];
+        if (!item) return;
+
+        // Giữ lại phần đầu đã xếp đúng, gỡ từ đầu tiên bị xếp sai (nếu có)
+        let mismatchIdx = -1;
+        for (let i = 0; i < selectedWords.length; i++) {
+            if (selectedWords[i].word.toLowerCase() !== item.tokens[i].toLowerCase()) {
+                mismatchIdx = i;
+                break;
+            }
+        }
+        if (mismatchIdx !== -1) {
+            const removedItems = selectedWords.splice(mismatchIdx);
+            removedItems.forEach(rem => {
+                const b = container.querySelector(`.scramble-word-btn[data-word-index="${rem.bankIndex}"]`);
+                if (b) b.classList.remove('used');
+            });
+        }
+
+        const nextPos = selectedWords.length;
+        if (nextPos >= item.tokens.length) return;
+
+        const neededLower = item.tokens[nextPos].toLowerCase();
+        const availableBtn = Array.from(container.querySelectorAll('.scramble-word-btn')).find(b => {
+            if (b.classList.contains('used')) return false;
+            const idx = parseInt(b.dataset.wordIndex, 10);
+            return String(currentScrambledBank[idx] || '').toLowerCase() === neededLower;
+        });
+
+        if (availableBtn) {
+            window.selectScrambleWord(availableBtn);
+        }
+    };
+
+    window.checkScrambleSentence = function(isAuto = false) {
+        if (gameState.isEnded || isScrambleLocked) return;
+        const item = sentenceItems[currentIndex];
+        if (!item) return;
+
+        if (!isAuto && selectedWords.length < item.tokens.length) {
+            if (typeof showToast === 'function') {
+                showToast(`👆 Hãy chọn đủ ${item.tokens.length} từ để tạo thành câu hoàn chỉnh nhé!`, 'info');
+            }
+            if (window.soundEngine) window.soundEngine.playSfx('boing');
+            return;
+        }
+
+        isScrambleLocked = true;
+        const userSentenceLower = selectedWords.map(sw => sw.word).join(' ').toLowerCase();
+        const targetSentenceLower = item.tokens.join(' ').toLowerCase();
+
+        const placedEls = container.querySelectorAll('.scramble-placed-word');
+
+        if (userSentenceLower === targetSentenceLower) {
+            // Hiển thị chuẩn hoa/thường đẹp mắt khi đúng
+            placedEls.forEach((el, idx) => {
+                el.textContent = item.tokens[idx];
+                el.classList.add('correct');
+            });
+            showFeedback(true);
+            gameState.currentQuestion++;
+            updateGameUI();
+
+            const nextBtn = document.getElementById('scrambleNextBtn');
+            if (nextBtn) {
+                nextBtn.classList.add('highlight-next');
+                nextBtn.textContent = 'Câu Tiếp ➔ 🎉';
+            }
+
+            setTimeout(() => {
+                if (!gameState.isEnded && typeof speakWord === 'function') {
+                    speakWord(item.sentence);
+                }
+            }, 250);
+
+            autoNextScrambleTimer = setTimeout(() => {
+                window.nextScrambleSentence(true);
+            }, 1200);
+        } else {
+            placedEls.forEach((el, idx) => {
+                if (!item.tokens[idx] || selectedWords[idx]?.word.toLowerCase() !== item.tokens[idx].toLowerCase()) {
+                    el.classList.add('wrong');
+                }
+            });
+            showFeedback(false, { en: item.sentence, vi: item.vi || item.en });
+            updateGameUI();
+
+            setTimeout(() => {
+                if (gameState.isEnded) return;
+                selectedWords = [];
+                container.querySelectorAll('.scramble-word-btn').forEach(b => b.classList.remove('used'));
+                renderAnswerTray(item);
+                isScrambleLocked = false;
+            }, 750);
+        }
+    };
+
+    window.nextScrambleSentence = function(fromCorrect = false) {
+        if (autoNextScrambleTimer) {
+            clearTimeout(autoNextScrambleTimer);
+            autoNextScrambleTimer = null;
+        }
+        if (gameState.isEnded) return;
+
+        if (!fromCorrect) {
+            gameState.currentQuestion++;
+            updateGameUI();
+        }
+        currentIndex++;
+        showScrambleSentence(currentIndex);
+    };
+
+    showScrambleSentence(0);
     startTimer();
     updateGameUI();
 }
@@ -915,18 +1265,20 @@ function initFlashcards() {
     const container = document.getElementById('gameplayContainer');
     document.getElementById('gameplayTitle').textContent = '🃏 Thẻ Ghi Nhớ';
     
-    const words = getRandomWords(10, null, true);
+    const hasCustom = gameState.customWords && gameState.customWords.length > 0;
+    const count = hasCustom ? Math.min(15, gameState.customWords.length) : 10;
+    const words = getRandomWords(count, null, !hasCustom);
     gameState.words = words;
     gameState.totalQuestions = words.length;
     gameState.timer = 300; // 5 minutes
     let currentCardIndex = 0;
     let isFlipped = false;
 
-    // Hỗ trợ phím tắt cho giáo viên giảng dạy
     if (window.flashcardKeyHandler) {
         window.removeEventListener('keydown', window.flashcardKeyHandler);
     }
     window.flashcardKeyHandler = function(e) {
+        if (gameState.isEnded) return;
         if (e.code === 'Space' || e.key === ' ') {
             e.preventDefault();
             flipCard();
@@ -941,6 +1293,7 @@ function initFlashcards() {
     window.addEventListener('keydown', window.flashcardKeyHandler);
 
     function showCard(index) {
+        if (gameState.isEnded) return;
         if (index >= words.length) {
             endGame();
             return;
@@ -956,13 +1309,13 @@ function initFlashcards() {
                     <div class="flashcard" id="flashcard">
                         <div class="flashcard-front">
                             <div class="fc-emoji">${word.emoji || '⭐'}</div>
-                            <div class="fc-word">${word.en}</div>
+                            <div class="fc-word">${escapeHtml(word.en)}</div>
                             <div class="fc-tap-hint">👆 Nhấn để lật thẻ</div>
                         </div>
                         <div class="flashcard-back">
-                            <div class="fc-meaning">${word.vi}</div>
-                            <div class="fc-phonetic">${word.phonetic || ''}</div>
-                            <div class="fc-example">"${word.example || ''}"</div>
+                            <div class="fc-meaning">${escapeHtml(word.vi)}</div>
+                            <div class="fc-phonetic">${escapeHtml(word.phonetic || '')}</div>
+                            <div class="fc-example">"${escapeHtml(word.example || '')}"</div>
                         </div>
                     </div>
                 </div>
@@ -982,18 +1335,20 @@ function initFlashcards() {
     }
 
     window.flipCard = function() {
+        if (gameState.isEnded) return;
         const card = document.getElementById('flashcard');
         if (card) {
             if (window.soundEngine) window.soundEngine.playSfx('whoosh');
             card.classList.toggle('flipped');
             isFlipped = !isFlipped;
-            if (isFlipped) {
+            if (isFlipped && words[currentCardIndex]) {
                 speakWord(words[currentCardIndex].en);
             }
         }
     };
 
     window.flashcardAnswer = function(knew) {
+        if (gameState.isEnded) return;
         if (knew) {
             showFeedback(true);
         } else {
@@ -1025,10 +1380,21 @@ function initFillBlank() {
     const container = document.getElementById('gameplayContainer');
     document.getElementById('gameplayTitle').textContent = '📝 Điền Từ';
     
-    let sourceQuestions = FILL_BLANK_DATA;
+    let sourceQuestions = [];
     if (gameState.customQuestions && gameState.customQuestions.length > 0) {
         sourceQuestions = gameState.customQuestions;
+    } else if (gameState.customWords && gameState.customWords.length > 0) {
+        // Nếu giáo viên chọn từ có sẵn trong Unit cho Part Điền Từ, tự sinh câu hỏi từ danh sách từ đã chọn!
+        sourceQuestions = buildFillBlankQuestionsFromWords(gameState.customWords);
+    } else {
+        const catWords = getWordsForCategorySpec(gameState.category);
+        if (gameState.isTeachingMode && catWords.length > 0) {
+            sourceQuestions = buildFillBlankQuestionsFromWords(catWords);
+        } else {
+            sourceQuestions = FILL_BLANK_DATA;
+        }
     }
+
     if (!sourceQuestions || sourceQuestions.length === 0) {
         sourceQuestions = [
             { sentence: 'The ___ is playing with a ball.', answer: 'cat', options: ['cat', 'dog', 'fish', 'bird'], hint: 'Con mèo 🐱' },
@@ -1039,26 +1405,29 @@ function initFillBlank() {
     gameState.totalQuestions = questions.length;
     gameState.timer = 120;
     let currentQIndex = 0;
+    let currentShuffledOptions = [];
 
     function showQuestion(index) {
+        if (gameState.isEnded) return;
         if (index >= questions.length) {
             endGame();
             return;
         }
 
         const q = questions[index];
-        const options = shuffle([...q.options]);
+        currentShuffledOptions = shuffle([...(q.options || [])].map(o => String(o).trim()).filter(Boolean));
+        const safeSentenceHtml = escapeHtml(q.sentence).replace('___', `<span class="fillblank-blank" id="blankSlot">___</span>`);
 
         container.innerHTML = `
             <div class="fillblank-game">
                 <div class="fillblank-sentence">
-                    ${q.sentence.replace('___', `<span class="fillblank-blank" id="blankSlot">___</span>`)}
+                    ${safeSentenceHtml}
                 </div>
-                <div class="fillblank-hint">${q.hint}</div>
+                <div class="fillblank-hint">${escapeHtml(q.hint || '')}</div>
                 <div class="fillblank-options">
-                    ${options.map(opt => `
-                        <button class="fillblank-option" onclick="selectFillBlankOption(this, '${opt}', '${q.answer}')">
-                            ${opt}
+                    ${currentShuffledOptions.map((opt, optIdx) => `
+                        <button class="fillblank-option" data-opt-idx="${optIdx}" onclick="selectFillBlankByIdx(this, ${optIdx})">
+                            ${escapeHtml(opt)}
                         </button>
                     `).join('')}
                 </div>
@@ -1066,7 +1435,16 @@ function initFillBlank() {
         `;
     }
 
+    window.selectFillBlankByIdx = function(btn, optIdx) {
+        if (gameState.isEnded) return;
+        const q = questions[currentQIndex];
+        if (!q) return;
+        const selected = currentShuffledOptions[optIdx] || '';
+        window.selectFillBlankOption(btn, selected, q.answer);
+    };
+
     window.selectFillBlankOption = function(btn, selected, correct) {
+        if (gameState.isEnded) return;
         if (window.soundEngine) window.soundEngine.playSfx('pop');
         const options = container.querySelectorAll('.fillblank-option');
         options.forEach(o => o.style.pointerEvents = 'none');
@@ -1077,7 +1455,7 @@ function initFillBlank() {
             blank.classList.add('filled');
         }
 
-        const isCorrect = (selected.trim().toLowerCase() === correct.trim().toLowerCase());
+        const isCorrect = (String(selected).trim().toLowerCase() === String(correct).trim().toLowerCase());
 
         if (isCorrect) {
             btn.classList.add('correct');
@@ -1086,9 +1464,8 @@ function initFillBlank() {
         } else {
             btn.classList.add('wrong');
             if (blank) blank.classList.add('wrong');
-            // Highlight correct answer
             options.forEach(o => {
-                if (o.textContent.trim().toLowerCase() === correct.trim().toLowerCase()) {
+                if (o.textContent.trim().toLowerCase() === String(correct).trim().toLowerCase()) {
                     o.classList.add('correct');
                 }
             });
@@ -1098,7 +1475,9 @@ function initFillBlank() {
         gameState.currentQuestion++;
         updateGameUI();
         currentQIndex++;
-        setTimeout(() => showQuestion(currentQIndex), 1200);
+        setTimeout(() => {
+            if (!gameState.isEnded) showQuestion(currentQIndex);
+        }, 1200);
     };
 
     showQuestion(0);
@@ -1120,13 +1499,7 @@ function initWordCatcher() {
         if (gameState.customWords && gameState.customWords.length > 0) {
             return gameState.customWords;
         }
-        const cat = gameState.category;
-        if (cat && VOCABULARY[cat] && VOCABULARY[cat].length > 0) {
-            return VOCABULARY[cat];
-        }
-        const allWords = [];
-        Object.values(VOCABULARY).forEach(c => allWords.push(...c));
-        return allWords;
+        return getWordsForCategorySpec(gameState.category);
     }
 
     function getTargetWord() {
@@ -1137,18 +1510,19 @@ function initWordCatcher() {
     function startCatcherGame() {
         let currentTarget = getTargetWord();
         const availableWords = getAvailableWords();
+        if (!currentTarget) return;
 
         function updateTargetPrompt() {
             const promptEl = container.querySelector('.wordcatcher-prompt');
             if (promptEl && currentTarget) {
-                promptEl.innerHTML = `Bắt từ: <span class="target-word bounce-pop">${currentTarget.emoji || '⭐'} ${currentTarget.vi}</span>`;
+                promptEl.innerHTML = `Bắt từ: <span class="target-word bounce-pop">${currentTarget.emoji || '⭐'} ${escapeHtml(currentTarget.vi)}</span>`;
             }
         }
         
         container.innerHTML = `
             <div class="wordcatcher-game" id="catcherArea">
                 <div class="wordcatcher-prompt">
-                    Bắt từ: <span class="target-word">${currentTarget.emoji || '⭐'} ${currentTarget.vi}</span>
+                    Bắt từ: <span class="target-word">${currentTarget.emoji || '⭐'} ${escapeHtml(currentTarget.vi)}</span>
                 </div>
                 <div class="wordcatcher-clouds">
                     <span class="cloud" style="top: 10px; left: 10%; animation-delay: 0s;">☁️</span>
@@ -1161,18 +1535,19 @@ function initWordCatcher() {
         const catcherArea = document.getElementById('catcherArea');
         
         function spawnWord() {
-            if (gameState.timer <= 0 || caughtCount >= gameState.totalQuestions) return;
+            if (gameState.isEnded || gameState.timer <= 0 || caughtCount >= gameState.totalQuestions) return;
 
-            // Mix correct and wrong words
             const isTarget = Math.random() < 0.4;
-            const otherWords = availableWords.filter(w => w.en.toLowerCase() !== currentTarget.en.toLowerCase());
+            let otherWords = availableWords.filter(w => w.en.toLowerCase() !== currentTarget.en.toLowerCase());
+            if (otherWords.length === 0) {
+                otherWords = Object.values(VOCABULARY).flat().filter(w => w.en.toLowerCase() !== currentTarget.en.toLowerCase());
+            }
             const word = isTarget || otherWords.length === 0 ? currentTarget : shuffle(otherWords)[0];
             
             const fallingWord = document.createElement('div');
             fallingWord.className = 'falling-word';
             fallingWord.textContent = word.en;
 
-            // Tính toán vị trí left an toàn trong khung chơi
             const safeWidth = Math.max(300, (catcherArea ? catcherArea.clientWidth : 320) || 320);
             const maxLeft = Math.max(20, safeWidth - 110);
             const leftPos = Math.floor(10 + Math.random() * maxLeft);
@@ -1180,14 +1555,13 @@ function initWordCatcher() {
             fallingWord.style.setProperty('--fall-duration', (3 + Math.random() * 2.5) + 's');
             
             fallingWord.onclick = function() {
-                if (gameState.timer <= 0 || caughtCount >= gameState.totalQuestions) return;
+                if (gameState.isEnded || gameState.timer <= 0 || caughtCount >= gameState.totalQuestions) return;
                 if (fallingWord.classList.contains('clicked')) return;
                 fallingWord.classList.add('clicked');
 
                 if (word.en.toLowerCase() === currentTarget.en.toLowerCase()) {
                     fallingWord.classList.add('correct-catch');
 
-                    // Floating score +10 popup
                     const floatScore = document.createElement('div');
                     floatScore.className = 'floating-score-float';
                     floatScore.textContent = '+10 ⭐';
@@ -1205,7 +1579,6 @@ function initWordCatcher() {
                         stopTimer();
                         setTimeout(() => endGame(), 500);
                     } else {
-                        // Đổi từ vựng mục tiêu mới để trò chơi phong phú, cuốn hút
                         const nextPool = availableWords.filter(w => w.en.toLowerCase() !== currentTarget.en.toLowerCase());
                         currentTarget = nextPool.length > 0 ? shuffle(nextPool)[0] : getTargetWord();
                         updateTargetPrompt();
@@ -1213,7 +1586,6 @@ function initWordCatcher() {
                 } else {
                     fallingWord.classList.add('wrong-catch');
 
-                    // Flop popup
                     const flopEl = document.createElement('div');
                     flopEl.className = 'floating-score-float';
                     flopEl.style.color = '#FF4757';
@@ -1232,14 +1604,13 @@ function initWordCatcher() {
             if (catcherArea) catcherArea.appendChild(fallingWord);
             activeWords.push(fallingWord);
 
-            // Remove word when it falls off screen
             setTimeout(() => {
                 if (fallingWord.parentNode) fallingWord.remove();
             }, 6000);
         }
 
         gameState.catcherInterval = setInterval(spawnWord, 1200);
-        spawnWord(); // Spawn first word immediately
+        spawnWord();
     }
 
     startCatcherGame();
@@ -1254,6 +1625,7 @@ function startGame(gameId, options = {}) {
         gameState.isTeachingMode = false;
         gameState.customWords = null;
         gameState.customQuestions = null;
+        gameState.unitWords = null;
         gameState.currentUnitId = null;
         gameState.currentPartId = null;
         gameState.currentPart = null;
@@ -1261,7 +1633,6 @@ function startGame(gameId, options = {}) {
     resetGameState();
     showPage('gameplay');
 
-    // Khởi động nhạc nền vui nhộn dành riêng cho từng trò chơi
     if (window.soundEngine && typeof window.soundEngine.startBgm === 'function') {
         window.soundEngine.startBgm(gameId);
     }
@@ -1269,8 +1640,8 @@ function startGame(gameId, options = {}) {
         updateBgmUI(window.soundEngine.musicEnabled);
     }
 
-    // Small delay for page transition
     setTimeout(() => {
+        if (gameState.isEnded) return;
         switch(gameId) {
             case 'wordmatch': initWordMatch(); break;
             case 'spelling': initSpelling(); break;
