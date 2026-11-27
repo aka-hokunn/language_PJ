@@ -212,13 +212,28 @@ async function initDB() {
                 part_number INT NOT NULL,
                 title VARCHAR(150) NOT NULL,
                 game_type VARCHAR(50) NOT NULL,
-                category_code VARCHAR(50) DEFAULT 'animals',
+                category_code VARCHAR(255) DEFAULT 'animals',
                 description TEXT,
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                 FOREIGN KEY (unit_id) REFERENCES units(id) ON DELETE CASCADE
             )
         `);
         console.log("Đã tạo bảng: parts");
+
+        // 5b. Bảng unit_words (Danh sách từ vựng được lưu trong Unit)
+        await connection.query(`
+            CREATE TABLE IF NOT EXISTS unit_words (
+                id INT AUTO_INCREMENT PRIMARY KEY,
+                unit_id INT NOT NULL,
+                word_en VARCHAR(100) NOT NULL,
+                word_vi VARCHAR(100) NOT NULL,
+                emoji VARCHAR(20) DEFAULT '⭐',
+                phonetic VARCHAR(100) DEFAULT '',
+                example TEXT,
+                FOREIGN KEY (unit_id) REFERENCES units(id) ON DELETE CASCADE
+            )
+        `);
+        console.log("Đã tạo bảng: unit_words");
 
         // 6. Bảng part_words (Từ vựng tùy chọn cho từng Part)
         await connection.query(`
@@ -284,6 +299,7 @@ async function initDB() {
         await connection.query('SET FOREIGN_KEY_CHECKS = 0');
         await connection.query('TRUNCATE TABLE part_questions');
         await connection.query('TRUNCATE TABLE part_words');
+        await connection.query('TRUNCATE TABLE unit_words');
         await connection.query('TRUNCATE TABLE parts');
         await connection.query('TRUNCATE TABLE units');
         await connection.query('TRUNCATE TABLE words');
@@ -339,6 +355,15 @@ async function initDB() {
                 [u.unit_number, u.title, u.description, u.icon, u.color]
             );
             const unitId = unitResult.insertId;
+
+            if (u.unit_words && u.unit_words.length > 0) {
+                for (const uw of u.unit_words) {
+                    await connection.query(
+                        'INSERT INTO unit_words (unit_id, word_en, word_vi, emoji, phonetic, example) VALUES (?, ?, ?, ?, ?, ?)',
+                        [unitId, uw.en, uw.vi, uw.emoji || '⭐', uw.phonetic || '', uw.example || '']
+                    );
+                }
+            }
 
             for (const p of u.parts) {
                 const [partResult] = await connection.query(
