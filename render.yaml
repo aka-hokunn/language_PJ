@@ -1,6 +1,6 @@
 services:
   - type: web
-    name: funwords-english
+    name: funwords
     runtime: node
     plan: free
     region: singapore
