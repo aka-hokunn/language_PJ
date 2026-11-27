@@ -30,11 +30,22 @@ node language/server/server.js
 Truy cập trình duyệt tại địa chỉ: **[http://localhost:3000](http://localhost:3000)**
 
 ### 4. Chạy bộ kiểm thử tự động (Test Suite)
-Dự án tích hợp bộ test tự động 104 test cases bao phủ Backend MySQL, DOM, Game Logic và Âm thanh:
+Dự án tích hợp bộ test tự động **200 test cases** bao phủ Backend MySQL/SQLite, Từ điển phiên âm IPA, Quản lý Kho từ Unit & Chủ đề Part, Trò chơi Xếp Từ thành câu, Âm thanh BGM và Giao diện 3D Toybook (`GSAP` + `@gsap/react`):
 ```bash
 cd language
 node test-suite.js
 ```
+
+---
+
+## ✨ Các Nâng Cấp Nổi Bật Mới Nhất
+
+- **📚 Kho Từ Vựng Lưu Theo Unit & Chọn Từ Khi Tạo Part:** Lưu sẵn danh sách từ trong từng Unit để tích chọn nhanh khi tạo hoặc chỉnh sửa bất kỳ Part trò chơi nào.
+- **🏷️ Tự Thêm Chủ Đề Tùy Chỉnh Cho Part:** Giáo viên tự đặt chủ đề mới kèm icon Emoji ngay trong cửa sổ tạo Part.
+- **🗣️ Từ Điển Chính Tả & Phiên Âm Quốc Tế IPA Chuẩn (3.500+ từ):** Nhận diện chính xác từ tiếng Anh đúng chính tả, tự động điền phiên âm IPA, nghĩa tiếng Việt và câu ví dụ mà không bị gợi ý nhầm sang từ khác.
+- **🧩 Trò Chơi Xếp Từ Thành Câu (Sentence Word Arrangement):** Sắp xếp các thẻ từ rời có sẵn thành câu tiếng Anh hoàn chỉnh thay vì điền từng chữ cái.
+- **🎪 Giao Diện 3D Candy-Clay Toybook (`GSAP` + `React 18` + `@gsap/react`):** Tích hợp *Khu Vườn Sticker Biết Nói & Rương Kho Báu Kéo Thả (`Draggable`)*, *Thanh Chuyển Thế Giới Kỳ Diệu & Đũa Thần Sao*, cùng *Bản Đồ Phiêu Lưu Đảo Unit*.
+- **☁️ Triển Khai Đám Mây (GitHub Pages & Render):** Cấu hình sẵn `render.yaml` và `Dockerfile` tương thích tự động với MySQL, Turso (`libSQL`) và SQLite.
 
 ---
 
